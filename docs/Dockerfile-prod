@@ -2,7 +2,7 @@
 FROM python:3 AS build
 COPY ./mkdocs/ /mkdocs/
 WORKDIR /mkdocs/
-RUN pip install --upgrade pip && pip install mkdocs mkdocs-material
+RUN pip install --upgrade pip && pip install "mkdocs<2" "mkdocs-material<10"
 RUN mkdocs build
 
 #web server stage

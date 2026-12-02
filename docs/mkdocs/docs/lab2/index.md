@@ -1,13 +1,13 @@
 # :material-flask: Lab 2: Arbeiten mit Images
 
-Im ersten Teil haben Sie bereits zwei Images benutzt: `busyboy` und `nginx`. Aber wo kommen diese überhaupt her?
+Im ersten Teil haben Sie bereits zwei Images benutzt: `busybox` und `nginx`. Aber wo kommen diese überhaupt her?
 
 ![ ](https://heise.cloudimg.io/width/900/q65.png-lossy-65.webp-lossy-65.foil1/_www-heise-de_/select/ct/2017/15/1500578738258740/contentimages/image-1499146982969054.jpg){: class="noprint"}
 
 Der Reihe nach. Ursprung eines Images ist ein Rezept, das _Dockerfile_. Ein kleines Beispiel:
 
 ```dockerfile
-FROM debian:buster-slim
+FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y iputils-ping
 CMD ping -c 4 heise.de
 ```
@@ -22,7 +22,7 @@ Solange dieser Prozess läuft, existiert der Container.
 
 | Schlüsselwort | Funktion                                            | Beispiel                                     |
 | ------------- | --------------------------------------------------- | -------------------------------------------- |
-| `FROM`        | definiert das Basis-Image                           | `FROM debian:buster-slim`                    |
+| `FROM`        | definiert das Basis-Image                           | `FROM debian:trixie-slim`                    |
 | `RUN`         | führt einen Befehl während des Bauprozesses aus     | `RUN apt update && apt install ping`         |
 | `COPY`        | kopiert Dateien und Ordner in den Container         | `COPY settings.conf /etc/test/settings.conf` |
 | `CMD`         | definiert den Prozess, der im Container laufen soll | `CMD ping heise.de`                          |
@@ -37,10 +37,10 @@ Legen Sie eine Datei `Dockerfile` an und kopieren Sie den Inhalt des obenstehend
 docker build .
 ```
 
-Der Punkt am Ende sagt: "Suche ein Dockerfile im aktuellen Verzeichnis". Sie können den Bauprozess live verfolgen. Am Ende erfahren Sie die ID, die sich der Docker-Daemon ausgedacht hat:
+Der Punkt am Ende sagt: "Suche ein Dockerfile im aktuellen Verzeichnis". Sie können den Bauprozess live verfolgen. Am Ende erfahren Sie die ID, die sich der Docker-Daemon ausgedacht hat (die Zeile beginnt mit `writing image sha256:...`). Alle Images samt ID sehen Sie auch mit `docker image ls`:
 
 ```
-Successfully built 72a2c8964f90
+ => => writing image sha256:72a2c8964f90...
 ```
 
 Kopieren Sie Ihre ID heraus und starten Sie den Container:

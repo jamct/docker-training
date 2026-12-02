@@ -37,7 +37,6 @@ Genug vom Host, jetzt zum Container: Wenn man nichts unternimmt und im Dockerfil
 Sie können auf zwei Arten steuern unter welcher UID ein Prozess im Container läuft. Entweder beim Bau im Dockerfile mit `USER` oder beim Start mit dem Parameter `--user`. Letzteres kann man bequem per Docker-Compose übergeben. Zeit für ein kleines Experiment. Legen Sie folgende Docker-Compose-Datei an:
 
 ```
-version: "3.8"
 services:
   test:
     image: busybox
