@@ -4,18 +4,20 @@ Die Software Docker hat das Unternehmen Docker Inc. ursprünglich in zwei Varian
 
 ## Für Windows und macOS
 
-Es gibt die Docker Desktop mit grafischer Oberfläche für Windows und macOS. Wählen Sie am besten die Stable-Variante, Edge enthält Beta-Funktionen:
+Es gibt Docker Desktop mit grafischer Oberfläche für Windows und macOS (und inzwischen auch für Linux):
 
 - [Download bei Docker Inc.](https://www.docker.com/products/docker-desktop)
 
 ![ ](macos.png){: style="width:50%"}
 
 !!! note "Bezahlen für Docker Desktop"
-    Aktuell ist Docker Desktop kostenlos, bis Ende 2024 gab es mal eine Regelung, nach der größere Unternehmen eine kostenpflichtige Lizenz brauchen. Die ist wieder aufgehoben: [https://www.docker.com/pricing](https://www.docker.com/pricing)
+    Docker Desktop ist kostenlos für Privatleute, Bildung, nicht kommerzielle Open-Source-Projekte und kleine Unternehmen. Unternehmen mit mehr als 250 Beschäftigten oder mehr als 10 Millionen US-Dollar Jahresumsatz sowie Behörden brauchen für die berufliche Nutzung ein bezahltes Abo (Pro, Team oder Business): [https://www.docker.com/pricing](https://www.docker.com/pricing)
+
+    Die Docker Engine selbst (also alles, was auf dem Linux-Server läuft) ist Open Source und davon nicht betroffen.
 
 ## Für Linux und Linux-Server
 
-Linux-Desktop-Nutzer müssen ohne grafische Oberfläche auskommen (was nicht schwerfällt). Auf dem Server gibt es ohnehin keinen Grund für grafische Oberflächen.
+Linux-Desktop-Nutzer kommen auch gut ohne grafische Oberfläche aus. Auf dem Server gibt es ohnehin keinen Grund für grafische Oberflächen.
 
 Die Paketquellen der gängigen Linux-Distributionen sind keine geeignete Anlaufstelle. Die Container-Welt ist zu schnelllebig.
 
@@ -38,7 +40,13 @@ Unter Windows und macOS müssen Sie Docker-Compose nicht separat installieren, e
 
 Unter Linux war Docker-Compose früher ein separates Programm, das in Python geschrieben ist.
 
-Neuerdings gibt es Compose als Erweiterung der Docker-CLI. Bis März 2022 musste man Docker-Compose per Curl per Hand herunterladen. Seitdem ist es in den Paketquellen enthalten. Wenn das Installations-Skript durchgelaufen ist und Docker installiert hat, installiert man Docker-Compose mit:
+Heute ist Compose eine Erweiterung der Docker-CLI (Compose V2) und in den Paketquellen von Docker enthalten. Das Installations-Skript richtet das Plugin gleich mit ein. Prüfen können Sie das mit:
+
+```
+docker compose version
+```
+
+Falls es fehlt, installieren Sie es nach mit:
 
 ```
 apt install docker-compose-plugin

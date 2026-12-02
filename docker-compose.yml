@@ -1,6 +1,6 @@
 services:
   traefik:
-    image: traefik:v2.5
+    image: traefik:v2.11
     command: --providers.docker
     restart: always
     ports:
@@ -19,7 +19,8 @@ services:
       - traefik.http.routers.docs.rule=Host(`${DOCS_DOMAIN}`)
       - "traefik.http.routers.docs.tls.certResolver=default"
       - "traefik.http.routers.docs.tls=true"
-      - "com.centurylinklabs.watchtower.enable=true"
+      - "wud.watch=true"
+      - "wud.watch.digest=true"
 
   presentation:
     image: ghcr.io/jamct/workshop/presentation:latest
@@ -28,11 +29,26 @@ services:
       - traefik.http.routers.presentation.rule=Host(`${PRESENTATION_DOMAIN}`)
       - "traefik.http.routers.presentation.tls.certResolver=default"
       - "traefik.http.routers.presentation.tls=true"
-      - "com.centurylinklabs.watchtower.enable=true"
+      - "wud.watch=true"
+      - "wud.watch.digest=true"
 
-  watchtower:
-    image: containrrr/watchtower
-    command: --cleanup --label-enable --interval 350
+  wud:
+    image: getwud/wud:9
     restart: always
     volumes:
+      # Schreibzugriff nötig: WUD erzeugt Container mit neuem Image neu
       - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - WUD_AUTH_ADMIN_USER=${WUD_ADMIN_USER}
+      - WUD_AUTH_ADMIN_PASSWORD=${WUD_ADMIN_PASSWORD}
+      # nur Container mit dem Label wud.watch=true beobachten
+      - WUD_WATCHER_LOCAL_WATCHBYDEFAULT=false
+      # alle 5 Minuten prüfen (Standard: stündlich)
+      - WUD_WATCHER_LOCAL_CRON=*/5 * * * *
+      # Updates automatisch einspielen, alte Images entfernen
+      - WUD_TRIGGER_DOCKER_LOCAL_PRUNE=true
+    labels:
+      - traefik.http.routers.wud.rule=Host(`${WUD_DOMAIN}`)
+      - "traefik.http.routers.wud.tls.certResolver=default"
+      - "traefik.http.routers.wud.tls=true"
+      - "traefik.http.services.wud.loadbalancer.server.port=3000"

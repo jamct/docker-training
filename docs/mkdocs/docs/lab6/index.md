@@ -8,15 +8,14 @@ Ein solcher Router, der wahrhaft "Cloud-Native" ist und sich gut auf einem Docke
 
 ![ ](https://heise.cloudimg.io/width/900/q65.png-lossy-65.webp-lossy-65.foil1/_www-heise-de_/select/ct/2019/17/1565693316870479/contentimages/image-1564472350617001.jpg){: class="noprint"}
 
-Für die Traefik-Eintrichtung sollten Sie am besten ein eigenes Repository mit dem Compose-File und einigen Config-Files anlegen. In die Compose-Datei stecken Sie ggf. noch Watchtower und Portainer. Ins Repo kann man dann noch ein Bash-Script legen, das Docker installiert. Dann hat man einen Ordner mit allen Rezepten für einen neuen Docker-Server.
+Für die Traefik-Eintrichtung sollten Sie am besten ein eigenes Repository mit dem Compose-File und einigen Config-Files anlegen. In die Compose-Datei stecken Sie ggf. noch WUD und Portainer. Ins Repo kann man dann noch ein Bash-Script legen, das Docker installiert. Dann hat man einen Ordner mit allen Rezepten für einen neuen Docker-Server.
 
 Die Arbeit beginnt mit dem Compose-File `docker-compose.yml`:
 
 ```yaml
-version: "3.7"
 services:
   traefik:
-    image: traefik:v2.10
+    image: traefik:v2.11
     command: --providers.docker
     restart: always
     ports:
@@ -30,7 +29,7 @@ services:
     networks:
       - router
 
-# [...] Ergänzen Sie ggf. Watchtower, Portainer und andere Tools nach Belieben...
+# [...] Ergänzen Sie ggf. WUD, Portainer und andere Tools nach Belieben...
 
 networks:
   router:
@@ -130,23 +129,23 @@ Bisher passiert noch nichts. Wenn Sie eine beliebige Subdomain Ihres Servers im 
 Es ist an der Zeit, Ihr selbstgebautes Image zu veröffentlichen (mit TLS und unter einem schönen Hostnamen). Wechseln Sie dazu das Verzeichnis (Traefik arbeitet einfach still im Hintergrund und braucht unsere Aufmerksamkeit heute nicht mehr) und legen Sie eine neue Datei `docker-compose.yml` an:
 
 ```yaml
-version: "3.8"
 services:
   docs:
-    image: docker.pkg.github.com/jamct/demo-docs/docs:latest
+    image: ghcr.io/jamct/demo-docs/docs:latest
     restart: always
     labels:
       - "traefik.http.routers.docs.rule=Host(`docs.00.liefer.it`)"
       - "traefik.http.routers.docs.tls.certResolver=default"
       - "traefik.http.routers.docs.tls=true"
       - "traefik.http.services.docs.loadbalancer.server.port=80"
-      - "com.centurylinklabs.watchtower.enable=true"
+      - "wud.watch=true"
+      - "wud.watch.digest=true"
     networks:
       - router
 networks:
   router:
-    external:
-      name: router-network
+    name: router-network
+    external: true
 ```
 
 Diesen Schnipsel können Sie als Referenz für weitere Projekte nutzen. Wichtig ist Folgendes:
@@ -154,7 +153,7 @@ Diesen Schnipsel können Sie als Referenz für weitere Projekte nutzen. Wichtig 
 - Traefik wird über die Labels konfiguriert. Jeder Container bekommt einen `router`, danach folgt ein Name, der hier `docs` lautet.
 - Für weitere Container müssen Sie einen anderen Router-Namen vergeben
 - Der Router bekommt eine Regel, nach der Traefik den eingehenden Verkehr filtern soll. Hier ist die Regel auf die Subdomain gesetzt
-- Andere Filter-Regeln erklärt die (recht gute) [Doku von Traefik](https://docs.traefik.io/routing/routers/)
+- Andere Filter-Regeln erklärt die (recht gute) [Doku von Traefik](https://doc.traefik.io/traefik/v2.11/routing/routers/)
 
 Jetzt sollte auch klar werden, warum wir das Kunststück mit dem Netzwerk eingebaut haben. Wenn Sie ein Compose-Projekt mit der gesamten Infrastruktur und Traefik haben, kann das dauerhaft laufen. Davon unabhängig können Sie andere Projekte in eigenen Compose-Files hoch- und runterfahren.
 

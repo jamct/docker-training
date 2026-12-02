@@ -1,6 +1,6 @@
 # :material-flask: Lab 4: Ein gutes Image, automatisch gebaut
 
-Zur Erininnerung: Bisher haben wir Images wie folgt gebaut:
+Zur Erinnerung: Bisher haben wir Images wie folgt gebaut:
 
 Irgendwo auf der Festplatte des Servers haben wir ein `Dockerfile` angelegt und dieses per `docker build .` zu einem Image zusammengebaut. Ein solches Image könnte man mit `docker push <id>` in den Docker-Hub kopieren. Doch so flüchtig soll unser Produktivsystem nicht aufgebaut werden. In diesem Lab soll einmal systematisch eine Automation eingerichtet werden.
 
@@ -11,7 +11,7 @@ Voraussetzung um die Anleitung nachzuvollziehen, ist ein Account bei Docker und 
 
 ## 1. Das Repo für den Code
 
-Als simples Beispiel soll ein Container mit der Open-Source-Dokumentationssoftware "MkDocs" gebaut werden. In diesen Container sollen die Inhalte der Dokumentation (die ebenfalls im Repository liegen) eingebacken werde. Der fertige Container soll also ohne Volumes einfach laufen und die komplette Doku ausliefern. Mit jedem Push ins Repo soll ein aktuelles Image erzeugt werden.
+Als simples Beispiel soll ein Container mit der Open-Source-Dokumentationssoftware "MkDocs" gebaut werden. In diesen Container sollen die Inhalte der Dokumentation (die ebenfalls im Repository liegen) eingebacken werden. Der fertige Container soll also ohne Volumes einfach laufen und die komplette Doku ausliefern. Mit jedem Push ins Repo soll ein aktuelles Image erzeugt werden.
 
 Die Reise beginnt bei einem GitHub-Repository für den Code. Legen Sie ein solches an: [https://github.com/new](https://github.com/new)
 Das Repo darf grundsätzlich `public` oder `private` sein. Für das Beispiel nehmen Sie zunächst ein öffentliches Repo.
@@ -112,38 +112,44 @@ CMD ["mkdocs", "serve"]
 
 ## 3. Die Automation
 
-Zwei Registries bieten sich an: Die öffentliche Registry im Docker-Hub und die Paket-Registry von GitHub. Erstere ist schnell in Betrieb genommen. Klicken Sie im Repo auf "Packages" und wählen Sie dort "Docker":
+Zwei Registries bieten sich an: Die öffentliche Registry im Docker-Hub und die Paket-Registry von GitHub. Letztere ist schnell in Betrieb genommen. Klicken Sie im Repo auf "Packages" und wählen Sie dort "Docker":
 
 ![ ](empty.png)
 
-GitHub bringt seit fast einem Jahr eine mächtige CI/DCD-Lösung mit. Sie reagiert z.B. auf Pushes ins Repo. Um Sie einzurichten, erstellen Sie die Datei `.github/workflows/docker.yml`. Passen Sie den Namen Ihres Repos an:
+GitHub bringt mit GitHub Actions eine mächtige CI/CD-Lösung mit. Sie reagiert z.B. auf Pushes ins Repo. Um sie einzurichten, erstellen Sie die Datei `.github/workflows/docker.yml`. Ersetzen Sie `jamct` durch Ihren GitHub-Benutzernamen (in Kleinbuchstaben) und passen Sie ggf. den Namen Ihres Repos an:
 
 ```yaml
 name: Build docs
 
 on:
   push:
-    branches: [master]
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: docker/build-push-action@v1
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
         with:
-          dockerfile: Dockerfile
-          path: .
-          username: jamct
-          password: ${{ secrets.GITHUB_TOKEN }}
-          repository: jamct/workshop/docs
           registry: ghcr.io
-          tags: latest
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ghcr.io/jamct/demo-docs/docs:latest
 ```
 
-Ein paar Anmerkungen zum (groben) Verständnis: Die GitHub-Registry orientiert sich an den Repos. Innerhalb eines Repos kann es mehrere Images geben. Daher ist der Name des Containers auch länger: `jamct/workshop/docs:latest`.
+Ein paar Anmerkungen zum (groben) Verständnis: Die GitHub-Registry orientiert sich an den Repos. Innerhalb eines Repos kann es mehrere Images geben. Daher ist der Name des Containers auch länger: `ghcr.io/jamct/demo-docs/docs:latest`.
 
-Innerhalb des Repos gibt es ein Token (`${{ secrets.GITHUB_TOKEN }}`), mit dem sich der Actions-Worker an der Registry anmeldet.
+Innerhalb des Repos gibt es ein Token (`${{ secrets.GITHUB_TOKEN }}`), mit dem sich der Actions-Worker an der Registry anmeldet. Der Block `permissions` erlaubt diesem Token, Pakete zu schreiben. Steht Ihr Standard-Branch noch auf `master`, passen Sie die Zeile `branches` an.
 
 Wenn Sie die Datei speichern, beginnt sofort die Action. Das dürfen Sie live verfolgen über den Reiter "Actions".
 
@@ -154,13 +160,13 @@ Danach sehen Sie das fertige Paket unter "1 package" im Reiter "Code".
 Kopieren Sie den ganzen Pull-Befehl mit dem Namen heraus und fügen ihn im Server ein, zum Beispiel:
 
 ```
-docker pull ghcr.io/jamct/workshow/docs:latest
+docker pull ghcr.io/jamct/demo-docs/docs:latest
 ```
 
 Und anschließend
 
 ```
-docker run -p 80:8080 ghcr.io/jamct/workshop/docs:latest
+docker run -p 80:8080 ghcr.io/jamct/demo-docs/docs:latest
 ```
 
 ![ ](ready.png)
@@ -171,7 +177,7 @@ Ein Hinweis, wenn Sie eine private Registry nutzen wollen (zum Beispiel die von 
 
 [https://github.com/settings/tokens](https://github.com/settings/tokens)
 
-Angehakt sein müssen die Punkte `repo` und `read:packages`:
+Bei einem klassischen Token angehakt sein müssen die Punkte `repo` und `read:packages`:
 
 ![ ](token.png)
 
@@ -189,41 +195,45 @@ Password: <das Token>
 
 - Melden Sie sich im Docker-Hub an
 - Erstellen Sie mit "Create Repository" ein Repo und geben ihm einen Namen
-- Erzeuen Sie ein Token unter https://hub.docker.com/settings/security
-- Wechseln Sie zu GitHub und im Repo auf "Settings", dort auf "Secrets". Legen Sie das Secret `DOCKER_TOKEN` an und kopieren Sie das Token aus dem Docker-Hub hier hinein.
+- Erzeugen Sie ein Personal Access Token unter https://app.docker.com/settings/personal-access-tokens
+- Wechseln Sie zu GitHub und im Repo auf "Settings", dort auf "Secrets and variables" > "Actions". Legen Sie das Secret `DOCKER_TOKEN` an und kopieren Sie das Token aus dem Docker-Hub hier hinein.
 
-- Öffnen Sie die YAML-Datei `.github/workflows/docker.yml` und ergänzen Sie einen Block für den Docker-Hub:
+- Öffnen Sie die YAML-Datei `.github/workflows/docker.yml` und ergänzen Sie eine Anmeldung am Docker-Hub. Die Action kann dann in einem Rutsch in beide Registries pushen:
 
 ```yaml
 name: Build docs
 
 on:
   push:
-    branches: [master]
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: docker/build-push-action@v1
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
         with:
-          dockerfile: Dockerfile
-          path: .
-          username: jamct
-          password: ${{ secrets.GITHUB_TOKEN }}
-          repository: jamct/workshop/presentation
           registry: ghcr.io
-          tags: latest
-      # neue Action für den Hub:
-      - uses: docker/build-push-action@v1
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # neu: Anmeldung am Hub
+      - uses: docker/login-action@v3
         with:
-          dockerfile: Dockerfile
-          path: .
           username: jamct
           password: ${{ secrets.DOCKER_TOKEN }}
-          repository: jamct/mkdocs
-          tags: latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ghcr.io/jamct/demo-docs/docs:latest
+            jamct/mkdocs:latest
 ```
 
 Die Action läuft sofort an und pusht in den Hub.
@@ -233,7 +243,6 @@ Die Action läuft sofort an und pusht in den Hub.
 Auf der eigenen Maschine zu entwickeln, macht Spaß. Einer der Vorteile von Docker: Ich kann mir eine Entwicklungsumgebung zum Mitnehmen bauen. Dafür legt man sich eine `docker-compose-dev.yml` ins Repo:
 
 ```yaml
-version: "3.8"
 services:
   docs:
     build:
@@ -250,7 +259,7 @@ Diese Datei baut das Image bei der Ausführung und hängt den "Code", also die D
 Zum Hochfahren:
 
 ```
-docker compose -f docker-compose-dev.yml
+docker compose -f docker-compose-dev.yml up
 ```
 
 !!! warning "Sicherheitstipp für Entwicklermaschinen"

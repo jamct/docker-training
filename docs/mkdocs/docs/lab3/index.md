@@ -53,11 +53,9 @@ Ein gutes Beispiel ist ein WordPress-Blog. WordPress braucht:
 Legen Sie eine Datei mit dem Namen "docker-compose.yml" an. Das ist der Standardname, den Docker-Compose erwartet. Die folgende Zusammenstellung beschreibt eine simple WordPress-Zusammenstellung:
 
 ```yaml
-version: "3.8"
-
 services:
   db:
-    image: mysql:5.7
+    image: mysql:8.4
     volumes:
       - ./data/db/:/var/lib/mysql
     restart: always
@@ -91,7 +89,7 @@ docker compose up
 
 Jetzt brauchen Sie etwas Geduld: Docker lädt die unhandlichen Images aus dem Hub herunter und fährt die Datenbank hoch. Das dauert, weil die Datenbank noch leer ist – MySQL richtet sich erstmal ein.
 
-Wie bei `docker run` gibt es auch bei Docker-Compose einen detached-Modus. Ein fertiges Setup würden Sie mit starten mit:
+Wie bei `docker run` gibt es auch bei Docker-Compose einen detached-Modus. Ein fertiges Setup würden Sie starten mit:
 
 ```
 docker compose up -d

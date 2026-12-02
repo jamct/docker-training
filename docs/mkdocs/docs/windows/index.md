@@ -2,20 +2,16 @@
 
 ![ ](https://heise.cloudimg.io/width/900/q65.png-lossy-65.webp-lossy-65.foil1/_www-heise-de_/select/ct/2018/5/1519616862422776/contentimages/image-1518182492265127.jpg)
 
-Als Gastgeber für Windows Container brauchen Sie einen Windows Server (2016 oder 2019).
+Als Gastgeber für Windows-Container brauchen Sie einen Windows Server (aktuell 2022 oder 2025).
 
-Installiert wird Docker per PowerShell:
+Microsoft stellt ein PowerShell-Skript bereit, das die Container-Funktion von Windows aktiviert und Docker CE (die Community-Edition aus dem Moby-Projekt) installiert. In einer PowerShell mit Administratorrechten:
 
 ```powershell
-Install-Module -Name DockerMsftProvider -Repository PSGallery -Force
-Install-Package -Name docker -ProviderName DockerMsftProvider
+Invoke-WebRequest -UseBasicParsing "https://raw.githubusercontent.com/microsoft/Windows-Containers/Main/helpful_tools/Install-DockerCE/install-docker-ce.ps1" -o install-docker-ce.ps1
+.\install-docker-ce.ps1
 ```
 
-Anschließend neustarten:
-
-```
-Restart-Computer -Force
-```
+Das Skript startet den Server anschließend neu. Die aktuelle Anleitung finden Sie bei [Microsoft](https://learn.microsoft.com/de-de/virtualization/windowscontainers/quick-start/set-up-environment).
 
 Die Befehle aus der  Linux-Welt funktionieren ebenfalls. Prüfen Sie die Funktion des Docker Daemons:
 
@@ -32,23 +28,20 @@ Grundsätzlich gibt es zwei (relevante) Basis-Images:
 * [mcr.microsoft.com/windows/nanoserver](https://hub.docker.com/_/microsoft-windows-nanoserver) (~100 MByte)
 * [mcr.microsoft.com/windows/servercore](https://hub.docker.com/_/microsoft-windows-servercore) (~2 GByte)
 
-Entscheidend ist die Wahl des Tags. Der Tag muss zum Kernel des Gastgebers passen. Für den Server Core gibt es Tags, die an die 3-jährigen Zyklen des klassischen Windows Server angepasst sind:
+Entscheidend ist die Wahl des Tags. Der Tag muss zum Kernel des Gastgebers passen. Es gibt Tags, die an die Long-Term-Servicing-Versionen von Windows Server angepasst sind:
 
-* mcr.microsoft.com/windows/servercore:ltsc2019
-* mcr.microsoft.com/windows/servercore:ltsc2016
+* mcr.microsoft.com/windows/servercore:ltsc2025
+* mcr.microsoft.com/windows/servercore:ltsc2022
+* mcr.microsoft.com/windows/nanoserver:ltsc2025
+* mcr.microsoft.com/windows/nanoserver:ltsc2022
 
-Für den Nanoserver gibt es die nicht. Der Nanoserver wird im halbjährlichen Zyklus ausgeliefert:
-
-* mcr.microsoft.com/windows/nanoserver:2004
-* mcr.microsoft.com/windows/nanoserver:1903
-
-Damit das läuft, brauchen Sie den halbjährlich aktualisierten Server. Die schlechte Nachricht: Dafür müssen Sie [Software Assurance bei Microsoft buchen](https://docs.microsoft.com/de-de/windows-server/get-started-19/servicing-channels-19). Es gibt aber einen Ausweg aus der misslichen Lage: Docker unter Windows kann Hyper-V zur Isolierung einsetzen:
+Ein Server 2025 führt also Images mit `ltsc2025` direkt aus. Passt die Version nicht, kann Docker unter Windows Hyper-V zur Isolierung einsetzen. Dann läuft der Container in einer kleinen VM mit eigenem Kernel:
 
 ```
-docker run --isolation=hyperv mcr.microsoft.com/windows/nanoserver:1903
+docker run --isolation=hyperv mcr.microsoft.com/windows/nanoserver:ltsc2022
 ```
 
-Die komplette Auflistung, bis wann welche Basis-Images unterstützt werden, [finden Sie bei Microsoft](https://docs.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/base-image-lifecycle).
+Die komplette Auflistung, bis wann welche Basis-Images unterstützt werden, [finden Sie bei Microsoft](https://learn.microsoft.com/de-de/virtualization/windowscontainers/deploy-containers/base-image-lifecycle).
 
 
 ### Nützliche Images aus der Windows-Welt

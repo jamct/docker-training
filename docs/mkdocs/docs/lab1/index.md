@@ -141,7 +141,7 @@ Die Beispiel-Datei liegt im Pfad "/usr/share/nginx/html". Navigieren Sie dorthin
 cd /usr/share/nginx/html
 ```
 
-Zum Bearbeiten soll `nano` zum Einsatz kommen. Das Programm ist aber noch nicht installiert. Betrachten Sie den Container als weitgehend leeren Linux-Server. Der Nginx-Container basiert auf Debian Buster – das hat nichts mit dem System zu tun, auf dem Docker läuft! Die Demo-Server laufen mit Ubuntu.
+Zum Bearbeiten soll `nano` zum Einsatz kommen. Das Programm ist aber noch nicht installiert. Betrachten Sie den Container als weitgehend leeren Linux-Server. Der Nginx-Container basiert auf Debian – das hat nichts mit dem System zu tun, auf dem Docker läuft! Die Demo-Server laufen mit Ubuntu.
 
 In diesem Container ist `apt` der Paketmanager des Vertrauens. Installieren Sie `nano` und öffnen Sie die Webseite mit:
 
