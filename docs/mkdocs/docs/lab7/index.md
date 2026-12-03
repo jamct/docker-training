@@ -63,7 +63,12 @@ docker compose cp arcane:/app/data/initial-admin-password .
 cat initial-admin-password
 ```
 
-Melden Sie sich unter `https://arcane.00.liefer.it` an. Arcane fordert Sie dann auf, ein neues Passwort zu vergeben. Löschen Sie anschließend die Datei `initial-admin-password` vom Server.
+Melden Sie sich unter `https://arcane.00.liefer.it` an:
+
+- Benutzername: `arcane`
+- Passwort: der Inhalt der Datei `initial-admin-password`
+
+Arcane fordert Sie dann auf, ein neues Passwort zu vergeben. Löschen Sie anschließend die Datei `initial-admin-password` vom Server.
 
 ### Ausprobieren
 

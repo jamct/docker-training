@@ -35,6 +35,8 @@ services:
       - --certificatesresolvers.le.acme.email=ihre-adresse@example.org
       - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
       - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --log.level=INFO
+      - --accesslog=true
     ports:
       - 80:80
       - 443:443
@@ -60,6 +62,7 @@ Die gesamte Konfiguration steckt in den Zeilen unter `command`. Ändert man hier
 - `entrypoints` – Traefik lauscht an Port 80 (`web`) und 443 (`websecure`). Alles, was über HTTP an Port 80 ankommt, leitet Traefik auf HTTPS um.
 - `certificatesresolvers` – Traefik bestellt Zertifikate bei Let's Encrypt und tauscht sie automatisch aus (nie wieder Arbeit mit Zertifikaten). Weil der Resolver namens `le` beim Entrypoint `websecure` hinterlegt ist, bekommt jeder Dienst automatisch ein Zertifikat. Die Mailadresse landet nur bei Let's Encrypt, nicht im Zertifikat.
 - Die Zertifikate speichert Traefik im Volume `letsencrypt`. Sie überleben also Neustarts.
+- `log.level=INFO` und `accesslog=true` sorgen dafür, dass Traefik in `docker compose logs` erzählt, was es tut, und jede Anfrage protokolliert. Ohne diese Zeilen meldet Traefik nur Fehler und bleibt sonst stumm.
 
 Auch das Netzwerk verdient einen Blick: Am Ende der Datei steht `external: true`. Docker-Compose soll das Netz also nicht selbst anlegen (und beim `docker compose down` auch nicht wieder löschen), sondern das vorhandene Netz `proxy` benutzen.
 
