@@ -104,35 +104,37 @@ Ich habe im Netzwerk ein paar Dienste, die auf absehbare Zeit nicht mit Docker l
 
 ### Antwort:
 
-Ja, das kann Traefik. Im Beispiel in Lab 6 haben wir eine Datei namens dynamic.yml angelegt. Die kann noch mehr als wir benutzt haben. Zunächst brauchen Sie je einen Eintrag unterhalb von `http.routers` (da liegt bereits die Rewrite-Regel) und `http.services` :
+Ja, das kann Traefik. Neben den Labels an Containern kann Traefik seine Konfiguration auch aus Dateien lesen (der sogenannte File-Provider). Ergänzen Sie dafür in der Compose-Datei von Traefik aus Lab 5 unter `command` zwei Zeilen und unter `volumes` einen Ordner:
+
+```yaml
+    command:
+      # [...] die bisherigen Zeilen bleiben
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+    volumes:
+      # [...]
+      - ./dynamic:/etc/traefik/dynamic:ro
+```
+
+Im Ordner `dynamic` legen Sie dann eine Datei an, zum Beispiel `extern.yml`:
 
 ```yml
 http:
   routers:
-    https-redirect:
-      rule: "HostRegexp(`{any:.*}`)"
-      middlewares:
-        - https-redirect
-      service: redirect-all
-    
-    ## Neu:
     beispiel-router:
       rule: "Host(`externerserver.example.org`)"
+      entryPoints:
+        - websecure
       service: mein-externer-server
 
   services:
-    redirect-all:
-      loadBalancer:
-        servers:
-          - url: "":
-    ## Neu:
     mein-externer-server:
       loadBalancer:
         servers:
-         - url: "http://192.168.2.5"
-         - url: "http://192.168.2.6"
+          - url: "http://192.168.2.5"
+          - url: "http://192.168.2.6"
 ```
 
-Damit wird der Verkehr an externerserver.example.org an einen Service (einen Loadbalancer) namens `mein-externer-server` geleitet. Der wird darunter definiert. Er leitet den Verkehr immer abwechselnd an die beiden IP-Adressen im internen Netz weiter. Weil die dynamic.yml sofort geladen wird, muss man nicht mal Traefik neustarten.
+Damit wird der Verkehr an externerserver.example.org an einen Service (einen Loadbalancer) namens `mein-externer-server` geleitet. Der wird darunter definiert. Er leitet den Verkehr immer abwechselnd an die beiden IP-Adressen im internen Netz weiter. Das Zertifikat besorgt Traefik wie bei den Containern über den Entrypoint `websecure`. Weil Traefik den Ordner beobachtet, muss man es nach Änderungen an den Dateien nicht mal neu starten (nur einmal nach dem Ergänzen der `command`-Zeilen).
 
 Weitere Tricks mit den Routern findet man in der [Traefik-Dokumentation](https://doc.traefik.io/traefik/routing/services/).

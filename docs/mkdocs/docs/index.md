@@ -29,7 +29,9 @@ Los geht es mit der [Installation von Docker auf dem Server](./setup)
 |---|---|
 |9:00|Offene Fragen von Tag 1|
 | |Ihre Erfahrungen bei der Image-Suche|
-| |[Lab 4: Automatisch bauen und veröffentlichen](lab4/index.md)|
-| |[Lab 5: Nützliche Helfer](lab5/index.md)|
-| |[Lab 6: HTTP-Verkehr routen](lab6/index.md)|
+| |[Lab 4: Netzwerke in Docker](lab4/index.md)|
+| |[Lab 5: HTTP-Verkehr routen](lab5/index.md)|
+| |[Lab 6: Container automatisch aktualisieren](lab6/index.md)|
+| |[Lab 7: Nützliche Helfer](lab7/index.md)|
+| |[Lab 8: Eigene Images automatisch bauen](lab8/index.md)|
 | |[Offene Fragen und Ausblick](outlook/index.md)|

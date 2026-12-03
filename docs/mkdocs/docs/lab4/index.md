@@ -1,272 +1,236 @@
-# :material-flask: Lab 4: Ein gutes Image, automatisch gebaut
+# :material-flask: Lab 4: Netzwerke in Docker
 
-Zur Erinnerung: Bisher haben wir Images wie folgt gebaut:
+Bisher haben wir Netzwerke einfach benutzt: Container waren über `-p` erreichbar, und in Lab 3 hat WordPress die Datenbank unter dem Namen `db` gefunden. In diesem Lab schauen wir genauer hin. Jeder Container bekommt von Docker einen eigenen Netzwerk-Stack (einen _Network Namespace_) mit eigenen Schnittstellen, IP-Adressen und Routen. Wie dieser Stack mit dem Rest der Welt verbunden ist, bestimmt der Netzwerk-Treiber:
 
-Irgendwo auf der Festplatte des Servers haben wir ein `Dockerfile` angelegt und dieses per `docker build .` zu einem Image zusammengebaut. Ein solches Image könnte man mit `docker push <id>` in den Docker-Hub kopieren. Doch so flüchtig soll unser Produktivsystem nicht aufgebaut werden. In diesem Lab soll einmal systematisch eine Automation eingerichtet werden.
+| Treiber | Was passiert | Typischer Einsatz |
+|---|---|---|
+| `bridge` (Standard) | Container hängen an einer virtuellen Bridge auf dem Host, nach außen per NAT | fast alles |
+| eigenes `bridge`-Netz | wie oben, aber Container finden sich per Name | Compose-Projekte, Traefik |
+| `host` | Container benutzt direkt den Netzwerk-Stack des Hosts | viele Ports, Performance, Discovery |
+| `none` | nur Loopback, kein Netz | Batch-Jobs, die nichts senden dürfen |
+| `macvlan` / `ipvlan` | Container bekommt eine eigene Adresse im lokalen Netz | Container „wie ein eigenes Gerät“ im LAN |
+| `overlay` | Netz über mehrere Docker-Hosts hinweg | Docker Swarm |
 
-Voraussetzung um die Anleitung nachzuvollziehen, ist ein Account bei Docker und einer bei GitHub (letzteren dürften die meisten Admins und Entwickler haben). Hier geht es zum Anlegen der Accounts:
+Für die Experimente reicht das kleine Image `alpine`. Es bringt `ping`, `wget`, `nslookup` und `ip` mit.
 
-- [Account bei GitHub anlegen](https://github.com/join?ref_cta=Sign+up&ref_loc=header+logged+out&ref_page=%2F&source=header-home)
-- [Account bei Docker anlegen](https://hub.docker.com/signup)
+## 1. Das Standard-Netz `bridge`
 
-## 1. Das Repo für den Code
+Schauen Sie zuerst, welche Netze es auf Ihrem Server gibt:
 
-Als simples Beispiel soll ein Container mit der Open-Source-Dokumentationssoftware "MkDocs" gebaut werden. In diesen Container sollen die Inhalte der Dokumentation (die ebenfalls im Repository liegen) eingebacken werden. Der fertige Container soll also ohne Volumes einfach laufen und die komplette Doku ausliefern. Mit jedem Push ins Repo soll ein aktuelles Image erzeugt werden.
-
-Die Reise beginnt bei einem GitHub-Repository für den Code. Legen Sie ein solches an: [https://github.com/new](https://github.com/new)
-Das Repo darf grundsätzlich `public` oder `private` sein. Für das Beispiel nehmen Sie zunächst ein öffentliches Repo.
-
-![ ](newrepo.png)
-
-Das Repo für dieses Beispiel heißt `demo-docs`. Wenn Sie es anders nennen, müssen Sie später ggf. den Namen ändern.
-
-## 1.2 Das Dockerfile
-
-Dieses Lab soll auch die Denkweise veranschaulichen, wie man an das Bauen eines Images herangeht:
-
-- Gibt es ein MkDocs-Image (am besten der Entwickler) -> nein
-- Gibt es Drittanbieter-Images -> eher nein
-
-Also muss ein eigenes Image her. Dazu lohnt ein Blick in die [Doku von MkDocs](https://www.mkdocs.org/#installing-mkdocs). Was dort steht, muss als Rezept in ein Dockerfile gelangen:
-
-```
-pip install --upgrade pip
-pip install mkdocs
-mkdocs serve
+```bash
+docker network ls
 ```
 
-MkDocs läuft also mit Python und kommt mit dem Python-Paketmanager Pip auf eine Maschine. Als Basis-Image sollten wir uns nach Python umsehen. Die gute Nachricht: Es gibt ein offizielles Image und auch eins auf Alpine-Basis. Damit können wir ein `Dockerfile` im Repo anlegen:
+Drei Netze sind immer da: `bridge`, `host` und `none`. Auf dem Host selbst finden Sie die Bridge als Netzwerkschnittstelle `docker0`:
 
-```Dockerfile
-FROM python:3-alpine
-RUN pip install --upgrade pip && pip install mkdocs
-EXPOSE 8080
-CMD ["mkdocs", "serve"]
+```bash
+ip addr show docker0
 ```
 
-Was jetzt folgt, ist Versuch und Irrtum. Versuchen wir, dieses Dockerfile zu bauen:
+Starten Sie zwei Container ohne weitere Angaben. Sie landen automatisch im Netz `bridge`:
 
-```
-docker build .
-```
-
-Während Docker baut (etwa 3 Minuten) ist es Zeit für einen Kaffee.
-
-!!! note "Schichten sparen"
-Während das läuft, eine Anmerkung zum `&&`. Damit kann ich unter Linux zwei Befehle aneinander kleben. Ich könnte auch für jeden Befehl eine Zeile mit `RUN` ins Dockerfile schreiben. Docker erzeugt aber für jede Zeile eine Schicht. Das sollte ich vermeiden, wo ich nur kann. Man könnte auch überlegen, das `apk add` in die Zeile zu setzen. Das spart beim Bauen später Zeit und beim Herunterladen ebenso.
-
-Docker hat unterdessen gebaut und ein Image erzeugt, das man mal starten könnte.
-
-```
-docker run -p 80:8080 <id>
+```bash
+docker run -d --name eins alpine sleep 1d
+docker run -d --name zwei alpine sleep 1d
+docker network inspect bridge
 ```
 
-Der Container fährt hoch, stürzt aber sofort ab. Ab jetzt ist MkDocs aber lauffähig, es fehlt: der Inhalt.
+Unter `Containers` sehen Sie beide mit ihren IP-Adressen (meist aus `172.17.0.0/16`). Versuchen Sie, von `eins` aus `zwei` zu erreichen – einmal per IP-Adresse (nehmen Sie die Adresse von `zwei` aus der Ausgabe), einmal per Name:
 
-Die Doku soll ja direkt im Repo liegen – dafür schaffen wir im Repo den Ordner `mkdocs`. Zunächst hätte MkDocs gern eine YAML-Datei mit Metadaten. Legen Sie die `mkdocs/mkdocs.yml` an:
+```bash
+docker exec eins ping -c 2 172.17.0.3
+docker exec eins ping -c 2 zwei
+```
+
+Per IP klappt es, per Name nicht. Im Standard-Netz gibt es keine Namensauflösung zwischen Containern. Und IP-Adressen von Containern ändern sich bei jedem Neustart. Das Standard-Netz ist deshalb nur für einzelne Container gedacht.
+
+## 2. Eigene Bridge-Netze
+
+Legen Sie ein eigenes Netz an und hängen Sie die beiden Container zusätzlich hinein:
+
+```bash
+docker network create testnetz
+docker network connect testnetz eins
+docker network connect testnetz zwei
+docker exec eins ping -c 2 zwei
+```
+
+Jetzt klappt es auch per Name. In eigenen Netzen betreibt Docker einen kleinen DNS-Server (unter der Adresse `127.0.0.11` in jedem Container), der die Namen der Container auflöst:
+
+```bash
+docker exec eins cat /etc/resolv.conf
+docker exec eins nslookup zwei
+```
+
+Genau das macht Docker-Compose automatisch: Für jedes Projekt legt es ein Netz namens `<projekt>_default` an, und jeder Dienst ist unter seinem Namen erreichbar. Deshalb konnte WordPress in Lab 3 die Datenbank unter `db` finden.
+
+Ein Container kann in mehreren Netzen hängen. Das ist das Werkzeug, um Dinge zu trennen: Eine Datenbank hängt nur im Netz ihres Projekts, der Webserver zusätzlich in einem Netz, das ein Reverse-Proxy erreicht. Das nutzen wir in Lab 5 mit Traefik.
+
+Räumen Sie auf:
+
+```bash
+docker rm -f eins zwei
+docker network rm testnetz
+```
+
+## 3. Ports veröffentlichen
+
+Container in einem Bridge-Netz sind von außen nicht erreichbar. Erst `-p` öffnet einen Port:
+
+```bash
+docker run -d --name web -p 8080:80 nginx:alpine
+```
+
+Docker richtet dafür eine NAT-Regel ein: Was an Port 8080 des Hosts ankommt, landet an Port 80 im Container. Soll ein Dienst nur auf dem Server selbst erreichbar sein (etwa eine Datenbank, auf die nur ein lokaler Prozess zugreift), binden Sie den Port an die Loopback-Adresse:
+
+```bash
+docker run -d --name web-lokal -p 127.0.0.1:8081:80 nginx:alpine
+curl -s localhost:8081 | head -4
+```
+
+Von außen ist Port 8081 jetzt nicht erreichbar, auf dem Server selbst schon.
+
+!!! warning "Veröffentlichte Ports und die Firewall"
+    Docker trägt seine Regeln direkt in die Paketfilter-Tabellen des Kernels ein. Eine Firewall wie `ufw` bekommt davon nichts mit: Ein Port, der mit `-p 5432:5432` veröffentlicht ist, steht im Internet, auch wenn `ufw` ihn angeblich blockiert. Veröffentlichen Sie deshalb nur, was wirklich nach außen soll, und nutzen Sie `127.0.0.1:` für alles andere.
+
+```bash
+docker rm -f web web-lokal
+```
+
+## 4. Interne Netze ohne Internet
+
+Manche Container sollen gar nicht nach draußen telefonieren dürfen. Dafür gibt es interne Netze:
+
+```bash
+docker network create --internal abgeschottet
+docker run --rm --network abgeschottet alpine wget -T 5 -q -O- https://example.org
+```
+
+Der Abruf scheitert. Container im selben internen Netz können sich aber weiterhin untereinander erreichen. In Compose sieht das so aus:
 
 ```yaml
-site_name: Test-Doku
-dev_addr: "0.0.0.0:8080"
-site_author: "Ihr Name"
-
-markdown_extensions:
-  - attr_list
-  - admonition
-nav:
-  - Willkommen: index.md
+networks:
+  backend:
+    internal: true
 ```
 
-Außerdem brauchen Sie einen weiteren Unterordner `docs` (eine Vorgabe von MkDocs) und darin eine `index.md` mit etwas Markdown-Text:
-
-```
-# Test
-
-Das ist Markdown
-
-* Test
-* Test
+```bash
+docker network rm abgeschottet
 ```
 
-Die Struktur des Repos sieht jetzt so aus:
+## 5. Kein Netz: `none`
 
-```
-Dockerfile
-mkdocs
-  mkdocs.yml
-  docs
-    index.md
+Mit `--network none` bekommt ein Container nur die Loopback-Schnittstelle:
+
+```bash
+docker run --rm --network none alpine ip addr
 ```
 
-Der ganze Ordner `mkdocs` soll beim Bau in den Container kopiert werden. Achtung: Das ist kein Volume! Der Ordner wird einmalig beim Bau kopiert, nicht zur Laufzeit.
+Sie sehen nur `lo`. Das ist nützlich für Jobs, die Daten aus einem Volume verarbeiten und dabei garantiert nichts nach außen senden sollen.
 
-```
-FROM python:3-alpine
-RUN apk add build-base
-COPY ./mkdocs/ /mkdocs/
-WORKDIR /mkdocs/
-RUN pip install --upgrade pip && pip install mkdocs
-EXPOSE 8080
-CMD ["mkdocs", "serve"]
+## 6. Das Host-Netz
+
+Mit `--network host` verzichtet Docker auf die Trennung. Der Container benutzt direkt den Netzwerk-Stack des Servers:
+
+```bash
+docker run --rm --network host alpine ip addr
 ```
 
-## 3. Die Automation
+Jetzt sehen Sie alle Schnittstellen des Servers, inklusive der öffentlichen IP-Adresse. Ein Webserver in diesem Modus lauscht direkt an Port 80 des Hosts, `-p` ist überflüssig und wird ignoriert. (Achtung: Läuft noch etwas an Port 80, etwa WordPress aus Lab 3, gibt es einen Konflikt.)
 
-Zwei Registries bieten sich an: Die öffentliche Registry im Docker-Hub und die Paket-Registry von GitHub. Letztere ist schnell in Betrieb genommen. Klicken Sie im Repo auf "Packages" und wählen Sie dort "Docker":
-
-![ ](empty.png)
-
-GitHub bringt mit GitHub Actions eine mächtige CI/CD-Lösung mit. Sie reagiert z.B. auf Pushes ins Repo. Um sie einzurichten, erstellen Sie die Datei `.github/workflows/docker.yml`. Ersetzen Sie `jamct` durch Ihren GitHub-Benutzernamen (in Kleinbuchstaben) und passen Sie ggf. den Namen Ihres Repos an:
-
-```yaml
-name: Build docs
-
-on:
-  push:
-    branches: [main]
-
-permissions:
-  contents: read
-  packages: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile
-          push: true
-          tags: ghcr.io/jamct/demo-docs/docs:latest
+```bash
+docker run -d --name web-host --network host nginx:alpine
+curl -s localhost | head -4
+docker rm -f web-host
 ```
 
-Ein paar Anmerkungen zum (groben) Verständnis: Die GitHub-Registry orientiert sich an den Repos. Innerhalb eines Repos kann es mehrere Images geben. Daher ist der Name des Containers auch länger: `ghcr.io/jamct/demo-docs/docs:latest`.
+Wofür man das braucht:
 
-Innerhalb des Repos gibt es ein Token (`${{ secrets.GITHUB_TOKEN }}`), mit dem sich der Actions-Worker an der Registry anmeldet. Der Block `permissions` erlaubt diesem Token, Pakete zu schreiben. Steht Ihr Standard-Branch noch auf `master`, passen Sie die Zeile `branches` an.
+- **Performance:** Es gibt kein NAT dazwischen.
+- **Viele Ports:** Manche Anwendungen brauchen Hunderte Ports (etwa VoIP-Server für RTP).
+- **Broadcast und Multicast:** Programme, die Geräte im Netz per Broadcast, mDNS oder SSDP suchen (Smart-Home-Zentralen, Medienserver, DHCP-Server), sehen im Host-Modus dieselben Pakete wie der Server selbst.
 
-Wenn Sie die Datei speichern, beginnt sofort die Action. Das dürfen Sie live verfolgen über den Reiter "Actions".
+Der Preis: Der Container ist nicht mehr vom Netz des Hosts getrennt, und zwei Container können nicht denselben Port benutzen.
 
-![ ](actions.png)
+## 7. Ein Container als eigenes Gerät im lokalen Netz: `macvlan`
 
-Danach sehen Sie das fertige Paket unter "1 package" im Reiter "Code".
+Manchmal soll ein Container im lokalen Netz auftauchen wie ein eigenes Gerät: mit eigener IP-Adresse aus dem LAN, eigener MAC-Adresse, erreichbar für alle anderen Geräte – und er soll auch Broadcast- und Multicast-Pakete empfangen. Der Host-Modus erfüllt das nur halb, denn der Container teilt sich Adresse und Ports mit dem Server. Die Lösung ist der Treiber `macvlan`: Docker hängt den Container mit einer eigenen MAC-Adresse direkt an die Netzwerkkarte des Hosts. Für den Switch und den Router sieht das aus wie ein weiteres Gerät am Kabel. Weil der Container im selben Layer-2-Segment hängt, kommen bei ihm auch alle Broadcasts an.
 
-Kopieren Sie den ganzen Pull-Befehl mit dem Namen heraus und fügen ihn im Server ein, zum Beispiel:
+!!! note "Nicht auf dem Workshop-Server"
+    Cloud-Anbieter lassen nur die MAC-Adressen durch, die sie selbst vergeben haben. Auf Ihrem Workshop-Server bei Hetzner funktioniert `macvlan` deshalb nicht. Das Beispiel ist für Server im eigenen Netz gedacht, etwa im Büro oder zu Hause.
 
-```
-docker pull ghcr.io/jamct/demo-docs/docs:latest
-```
+Ein Beispiel für ein typisches Heimnetz mit Fritzbox (`192.168.178.0/24`, Router auf `.1`). Die Fritzbox verteilt per DHCP normalerweise Adressen von `.20` bis `.200`. Docker darf diese Adressen nicht benutzen, denn Docker fragt keinen DHCP-Server, sondern vergibt Adressen selbst. Deshalb bekommt Docker mit `--ip-range` einen eigenen Bereich außerhalb des DHCP-Pools, hier `.224` bis `.239`:
 
-Und anschließend
-
-```
-docker run -p 80:8080 ghcr.io/jamct/demo-docs/docs:latest
-```
-
-![ ](ready.png)
-
-## 3.1.1 Private Registries
-
-Ein Hinweis, wenn Sie eine private Registry nutzen wollen (zum Beispiel die von GitHub): Zum Anmelden sollten Sie nicht Ihr Kennwort, sondern ein Token nehmen. Das generieren Sie unter der Adresse
-
-[https://github.com/settings/tokens](https://github.com/settings/tokens)
-
-Bei einem klassischen Token angehakt sein müssen die Punkte `repo` und `read:packages`:
-
-![ ](token.png)
-
-Anmelden an einer Registry können Sie sich mit:
-
-```
-docker login ghcr.io
-Username: <Username>
-Password: <das Token>
+```bash
+docker network create -d macvlan \
+  --subnet=192.168.178.0/24 \
+  --gateway=192.168.178.1 \
+  --ip-range=192.168.178.224/28 \
+  -o parent=eth0 \
+  lan
 ```
 
-## 3.2 Image im Docker-Hub
-
-(diesen Abschnitt empfehlen wir für das Selbststudium, das Prinzip ist sehr ähnlich):
-
-- Melden Sie sich im Docker-Hub an
-- Erstellen Sie mit "Create Repository" ein Repo und geben ihm einen Namen
-- Erzeugen Sie ein Personal Access Token unter https://app.docker.com/settings/personal-access-tokens
-- Wechseln Sie zu GitHub und im Repo auf "Settings", dort auf "Secrets and variables" > "Actions". Legen Sie das Secret `DOCKER_TOKEN` an und kopieren Sie das Token aus dem Docker-Hub hier hinein.
-
-- Öffnen Sie die YAML-Datei `.github/workflows/docker.yml` und ergänzen Sie eine Anmeldung am Docker-Hub. Die Action kann dann in einem Rutsch in beide Registries pushen:
-
-```yaml
-name: Build docs
-
-on:
-  push:
-    branches: [main]
-
-permissions:
-  contents: read
-  packages: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # neu: Anmeldung am Hub
-      - uses: docker/login-action@v3
-        with:
-          username: jamct
-          password: ${{ secrets.DOCKER_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile
-          push: true
-          tags: |
-            ghcr.io/jamct/demo-docs/docs:latest
-            jamct/mkdocs:latest
-```
-
-Die Action läuft sofort an und pusht in den Hub.
-
-# 4. Entwickeln mit Automationen im Alltag
-
-Auf der eigenen Maschine zu entwickeln, macht Spaß. Einer der Vorteile von Docker: Ich kann mir eine Entwicklungsumgebung zum Mitnehmen bauen. Dafür legt man sich eine `docker-compose-dev.yml` ins Repo:
+`parent` ist die Netzwerkkarte des Hosts, über die das LAN erreichbar ist (`ip addr` verrät den Namen, oft `eth0`, `eno1` oder `enp3s0`). In Compose bekommt ein Container dann eine feste Adresse:
 
 ```yaml
 services:
-  docs:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    ports:
-      - 8080:8080
-    volumes:
-      - ./mkdocs/:/mkdocs
+  web:
+    image: nginx:alpine
+    restart: always
+    networks:
+      lan:
+        ipv4_address: 192.168.178.230
+
+networks:
+  lan:
+    external: true
 ```
 
-Diese Datei baut das Image bei der Ausführung und hängt den "Code", also die Doku als Volume ein (ein Volume überschreibt den Inhalt, der dort schon liegt). Als Entwickler kann man dieses Setup lokal hochfahren, die Doku schreiben und das Ergebnis direkt betrachten. Ist man zufrieden, pusht man den Code zu GitHub und der Container wird mit Änderungen gebaut (auch diese Doku zum Workshop wurde so entwickelt).
+Jetzt ist `http://192.168.178.230` von jedem Gerät im Heimnetz erreichbar. Was Sie wissen müssen:
 
-Zum Hochfahren:
+- **Der Host selbst erreicht den Container nicht.** Das ist eine Einschränkung im Linux-Kernel: Pakete zwischen der Netzwerkkarte und ihren macvlan-Ablegern werden nicht durchgereicht. Abhilfe: Hängen Sie den Container zusätzlich in ein Bridge-Netz, oder legen Sie auf dem Host eine eigene macvlan-Schnittstelle an, über die er die Container erreicht:
 
-```
-docker compose -f docker-compose-dev.yml up
-```
-
-!!! warning "Sicherheitstipp für Entwicklermaschinen"
-Wer im Unternehmensnetz Docker auf der eigenen Maschine laufen lässt und solche Entwicklungsumgebungen hochfährt, veröffentlicht sie auch auf der Netzwerkkarte des PCs. Sie ist also ggf. im Unternehmensnetz sichtbar (wenn keine Firewall auf der Maschine dazwischengeht). Das kann nützlich sein, um Kollegen in einem Meeting die Ergebnisse live vorzuführen.
-
-    Wenn man zum Experimentieren mit produktiven Daten arbeitet, sollte man den Zugriff aber auf das Loopback-Interface einschränken. Das geht mit:
-
+    ```bash
+    ip link add lan-shim link eth0 type macvlan mode bridge
+    ip addr add 192.168.178.223/32 dev lan-shim
+    ip link set lan-shim up
+    ip route add 192.168.178.224/28 dev lan-shim
     ```
-     - 127.0.0.1:80:8080
-    ```
+
+    Diese Einstellungen überleben keinen Neustart. Auf Dauer gehören sie in die Netzwerkkonfiguration des Servers (z.B. Netplan oder systemd-networkd).
+
+- **Die Netzwerk-Hardware muss mitspielen.** Eine Netzwerkkarte mit vielen MAC-Adressen braucht den sogenannten Promiscuous-Modus. Läuft Docker in einer VM, muss das der Hypervisor erlauben (bei VMware etwa „Promiscuous Mode“ und „Forged Transmits“ am vSwitch).
+- **WLAN funktioniert meist nicht.** Access-Points akzeptieren in der Regel nur eine MAC-Adresse pro verbundenem Gerät.
+- **Nur unter Linux.** Docker Desktop unter Windows und macOS kann kein macvlan.
+- **VLANs:** Heißt der `parent` zum Beispiel `eth0.50`, legt Docker die VLAN-Schnittstelle für VLAN 50 selbst an. So lassen sich Container gezielt in ein bestimmtes VLAN setzen.
+
+### Die Alternative: `ipvlan`
+
+Der Treiber `ipvlan` im Modus `l2` funktioniert ähnlich, aber alle Container teilen sich die MAC-Adresse der Netzwerkkarte des Hosts. Das hilft, wenn der Switch oder der Hypervisor nicht viele MAC-Adressen pro Port verträgt:
+
+```bash
+docker network create -d ipvlan \
+  --subnet=192.168.178.0/24 \
+  --gateway=192.168.178.1 \
+  --ip-range=192.168.178.224/28 \
+  -o ipvlan_mode=l2 -o parent=eth0 \
+  lan-ipvlan
+```
+
+Der Nachteil: Geräte, die sich an der MAC-Adresse orientieren (etwa ein DHCP-Server, der feste Adressen vergibt, oder die Geräteliste der Fritzbox), können die Container nicht auseinanderhalten.
+
+### Welcher Weg für Broadcasts?
+
+| | Host-Netz | macvlan | ipvlan (l2) |
+|---|---|---|---|
+| Eigene IP-Adresse im LAN | nein | ja | ja |
+| Eigene MAC-Adresse | nein | ja | nein |
+| Empfängt Broadcast/Multicast | ja | ja | ja |
+| Host erreicht Container direkt | ja | nein (nur mit Hilfs-Schnittstelle) | nein (nur mit Hilfs-Schnittstelle) |
+| Einrichtung | eine Zeile | Netz anlegen, Adressbereich planen | Netz anlegen, Adressbereich planen |
+
+Faustregel: Für einen einzelnen Dienst, der Broadcasts empfangen muss, reicht oft das Host-Netz. Sollen mehrere solche Dienste nebeneinander laufen oder unter eigener Adresse erreichbar sein, ist `macvlan` der richtige Weg.
+
+## 8. Über mehrere Server: `overlay`
+
+Der Vollständigkeit halber: Mit Docker Swarm lassen sich mehrere Docker-Hosts zu einem Cluster verbinden. Der Treiber `overlay` spannt dann ein virtuelles Netz über alle Hosts, sodass sich Container auf verschiedenen Servern per Name erreichen. Ohne Swarm spielt dieser Treiber keine Rolle.

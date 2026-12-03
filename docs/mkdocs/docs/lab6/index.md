@@ -1,162 +1,171 @@
-# :material-flask: Lab 6: HTTP-Routing mit Traefik
+# :material-flask: Lab 6: Container automatisch aktualisieren
 
-Bisher haben wir die Server-Anwendungen alle nacheinander gestartet. Es darf ja immer nur ein Prozess Port 80 belegen. So kann man eine Maschine natürlich nicht effizient nutzen. Man braucht einen Router, der eingehenden (HTTP-)Verkehr entgegennimmt und an den richtigen Container weitergibt. Nur der Router lauscht an Port 80 – und an Port 443, weil er ganz nebenbei noch für TLS und Zertifikatsbeschaffung zuständig ist.
+Eine häufige Frage: Wie schaffe ich es, dass meine Images immer aktuell sind? Wie reagiere ich automatisch auf Updates durch die Maintainer? Ich will mich ja nicht aktiv mit meinen Containern beschäftigen!
 
-Ein solcher Router, der wahrhaft "Cloud-Native" ist und sich gut auf einem Docker-Host macht, ist Træfik (oder Traefik). Wie alle verwendeten Tools ist auch der Open-Source, es gibt auch eine Enterprise-Edition mit Supportvertrag.
+Für diesen Zweck gibt es _What's up Docker?_ (kurz: WUD). WUD prüft regelmäßig in den Registries, ob es für die Images der laufenden Container neuere Versionen gibt. Das Ergebnis zeigt es in einer Weboberfläche an, auf Wunsch auch als Benachrichtigung. Und wenn Sie wollen, spielt WUD die Updates gleich selbst ein.
 
-## Traefik einrichten
+!!! note "Und Watchtower?"
+    Viele ältere Anleitungen empfehlen dafür _Watchtower_ (`containrrr/watchtower`). Das Projekt wurde im Dezember 2025 archiviert und wird nicht mehr gepflegt; mit aktuellen Docker-Versionen funktioniert es nicht mehr zuverlässig. Wenn Sie Watchtower noch im Einsatz haben, sollten Sie umsteigen.
 
-![ ](https://heise.cloudimg.io/width/900/q65.png-lossy-65.webp-lossy-65.foil1/_www-heise-de_/select/ct/2019/17/1565693316870479/contentimages/image-1564472350617001.jpg){: class="noprint"}
+## 1. WUD einrichten
 
-Für die Traefik-Eintrichtung sollten Sie am besten ein eigenes Repository mit dem Compose-File und einigen Config-Files anlegen. In die Compose-Datei stecken Sie ggf. noch WUD und Portainer. Ins Repo kann man dann noch ein Bash-Script legen, das Docker installiert. Dann hat man einen Ordner mit allen Rezepten für einen neuen Docker-Server.
-
-Die Arbeit beginnt mit dem Compose-File `docker-compose.yml`:
+Legen Sie einen neuen Ordner `wud` an und darin eine `docker-compose.yml`. Ersetzen Sie wie in Lab 5 die `00` durch Ihre Teilnehmernummer und vergeben Sie ein eigenes Passwort:
 
 ```yaml
 services:
-  traefik:
-    image: traefik:v2.11
-    command: --providers.docker
+  wud:
+    image: getwud/wud:9
     restart: always
-    ports:
-      - 80:80
-      - 443:443
+    environment:
+      - TZ=Europe/Berlin
+      - WUD_AUTH_ADMIN_USER=admin
+      - WUD_AUTH_ADMIN_PASSWORD=bitte-aendern
+      - WUD_WATCHER_LOCAL_CRON=*/15 * * * *
+
+      # Trigger "auto": spielt Updates ohne Nachfrage ein
+      - WUD_TRIGGER_DOCKERCOMPOSE_AUTO_FILE=/wud/stack/docker-compose.yml
+      - WUD_TRIGGER_DOCKERCOMPOSE_AUTO_INCLUDEBYDEFAULT=false
+      - WUD_TRIGGER_DOCKERCOMPOSE_AUTO_BACKUP=true
+      - WUD_TRIGGER_DOCKERCOMPOSE_AUTO_PRUNE=true
+
+      # Trigger "manual": Updates nur per Klick in der Oberfläche
+      - WUD_TRIGGER_DOCKERCOMPOSE_MANUAL_FILE=/wud/stack/docker-compose.yml
+      - WUD_TRIGGER_DOCKERCOMPOSE_MANUAL_AUTO=false
+      - WUD_TRIGGER_DOCKERCOMPOSE_MANUAL_INCLUDEBYDEFAULT=false
+      - WUD_TRIGGER_DOCKERCOMPOSE_MANUAL_BACKUP=true
+      - WUD_TRIGGER_DOCKERCOMPOSE_MANUAL_PRUNE=true
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:rw
-      - ./traefik/static.yml:/etc/traefik/traefik.yml
-      - ./traefik/dynamic.yml:/etc/traefik/dynamic/dynamic.yml
-      - ./traefik/acme.json:/etc/traefik/acme/acme.json
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./:/wud/stack
+      - wud-store:/store
     networks:
-      - router
-
-# [...] Ergänzen Sie ggf. WUD, Portainer und andere Tools nach Belieben...
-
-networks:
-  router:
-    name: router-network
-    external: true
-```
-
-Hier kommt erstmals ein neues Konzept zum Einsatz: Der Router wird an ein Netzwerk mit dem Namen `router` gebunden. Am Ende der Datei wird dieses Netzwerk bekannt gemacht: Docker-Compose soll ein extern erzeugtes Netzwerk, das draußen `router-network` heißt, innerhalb des Files als `router` bekannt machen.
-
-Bevor Sie das Netzwerk nutzen können, muss es einmalig auf dem Docker-Host eingerichtet werden (auch das gehört in ein Installations-Skript):
-
-```
-docker network create --driver=bridge --attachable --internal=false router-network
-```
-
-Jetzt fehlen noch drei Dateien, mit denen Traefik gesteuert wird. Legen Sie innerhalb des Repos (oder für die Experimentierphase zunächst auf dem Server) den Unterordner "traefik" an und dort die Datei "static.yml":
-
-```yaml
-entryPoints:
-  web:
-    address: ":80"
-  web-secure:
-    address: ":443"
-
-providers:
-  docker:
-    watch: true
-  file:
-    directory: /etc/traefik/dynamic
-    watch: true
-    filename: dynamic.yml
-
-certificatesResolvers:
-  default:
-    acme:
-      email: jam@ct.de
-      storage: /etc/traefik/acme/acme.json
-      httpChallenge:
-        entryPoint: web
-```
-
-Traefik arbeitet wie folgt: Beim Start liest es die Static-Yaml-Datei ein. Darin stehen Dinge für den Grundbetrieb. Ändert man hier etwas, muss man Traefik neu starten (und den HTTP-Router im Produktivsystem will man nicht ständig neu starten).
-
-Traefik soll Zertifikate bei Let's Encrypt bestellen und sie automatisch austauschen (nie wieder Arbeit mit Zertifikaten). In der Static-Datei ist nur eine Änderung nötig: Ersetzen Sie die Mailadresse durch Ihre. Die Mailadresse wird von Let's Encrypt benutzt, Sie per Mail zu warnen, wenn ein Zertifikat ausläuft und nicht automatisch erneuert wurde (nach meiner Erfahrung nie). Die Adresse wird nicht im Zertifikat veröffentlicht!
-
-In der statischen Datei wird auf eine dynamische referenziert. Legen Sie `dynamic.yml` an:
-
-```yml
-http:
-  routers:
-    https-redirect:
-      rule: "HostRegexp(`{any:.*}`)"
-      middlewares:
-        - https-redirect
-      service: redirect-all
-  middlewares:
-    https-redirect:
-      redirectScheme:
-        scheme: https
-  services:
-    redirect-all:
-      loadBalancer:
-        servers:
-          - url: ""
-```
-
-Diesen Block müssen Sie jetzt nicht Zeile für Zeile verstehen. Er kümmert sich darum, dass Anfragen an `http://` automatisch auf `https://` umgeleitet werden.
-
-Jetzt fehlt noch eine letzte Datei, die am Anfang leer ist. Legen Sie die `./traefik/acme.json` einfach an und setzen Sie dann die Rechte:
-
-```
-chmod 600 acme.json
-```
-
-Dieser Schritt ist dringend notwendig. In dieser Datei speichert Traefik die Zertifikate.
-
-Das Repository sieht jetzt so aus:
-
-```
-docker-compose.yml
-traefik/
-  acme.json
-  static.yml
-  dynamic.yml
-```
-
-Wenn Sie das Netzwerk angelegt haben, ist es an der Zeit, Traefik zu starten. Traefik steht auf `restart: always`, wird nach einem Neustart also zurückkommen.
-
-Fahren Sie die Zusammenstellung hoch:
-
-```bash
-docker compose up -d
-```
-
-Bisher passiert noch nichts. Wenn Sie eine beliebige Subdomain Ihres Servers im Browser öffnen, sehen Sie eine Fehlermeldung. Es gibt ja noch keinen Dienst, den Traefik veröffentlichen könnte.
-
-Es ist an der Zeit, Ihr selbstgebautes Image zu veröffentlichen (mit TLS und unter einem schönen Hostnamen). Wechseln Sie dazu das Verzeichnis (Traefik arbeitet einfach still im Hintergrund und braucht unsere Aufmerksamkeit heute nicht mehr) und legen Sie eine neue Datei `docker-compose.yml` an:
-
-```yaml
-services:
-  docs:
-    image: ghcr.io/jamct/demo-docs/docs:latest
-    restart: always
+      - proxy
     labels:
-      - "traefik.http.routers.docs.rule=Host(`docs.00.liefer.it`)"
-      - "traefik.http.routers.docs.tls.certResolver=default"
-      - "traefik.http.routers.docs.tls=true"
-      - "traefik.http.services.docs.loadbalancer.server.port=80"
-      - "wud.watch=true"
-      - "wud.watch.digest=true"
-    networks:
-      - router
+      - "traefik.enable=true"
+      - "traefik.http.routers.wud.rule=Host(`wud.00.liefer.it`)"
+      - "traefik.http.routers.wud.entrypoints=websecure"
+      - "traefik.http.services.wud.loadbalancer.server.port=3000"
+      - 'wud.tag.include=^\d+\.\d+\.\d+$$'
+
+volumes:
+  wud-store:
+
 networks:
-  router:
-    name: router-network
+  proxy:
     external: true
 ```
 
-Diesen Schnipsel können Sie als Referenz für weitere Projekte nutzen. Wichtig ist Folgendes:
+Was die Zeilen bedeuten:
 
-- Traefik wird über die Labels konfiguriert. Jeder Container bekommt einen `router`, danach folgt ein Name, der hier `docs` lautet.
-- Für weitere Container müssen Sie einen anderen Router-Namen vergeben
-- Der Router bekommt eine Regel, nach der Traefik den eingehenden Verkehr filtern soll. Hier ist die Regel auf die Subdomain gesetzt
-- Andere Filter-Regeln erklärt die (recht gute) [Doku von Traefik](https://doc.traefik.io/traefik/v2.11/routing/routers/)
+- `WUD_AUTH_ADMIN_USER` und `WUD_AUTH_ADMIN_PASSWORD` legen den Administrator für die Weboberfläche an. Ohne Administrator startet WUD gar nicht. Das Passwort darf keinen Doppelpunkt enthalten, und ein `$` müssen Sie in Compose-Dateien als `$$` schreiben.
+- `WUD_WATCHER_LOCAL_CRON` legt fest, wie oft WUD nachschaut – hier alle 15 Minuten. Ohne diese Angabe prüft WUD stündlich.
+- Die Zeilen mit `TRIGGER` richten zwei sogenannte Trigger ein. Ein Trigger ist eine Aktion, die WUD bei einem Update ausführt. Beide sind vom Typ `dockercompose`: Sie tragen die neue Version in die Compose-Datei ein (und legen vorher eine Sicherung `docker-compose.yml.back` an), laden das neue Image, erzeugen den Container neu und räumen das alte Image weg. Der Trigger `auto` macht das von selbst, der Trigger `manual` nur auf Knopfdruck. `INCLUDEBYDEFAULT=false` bedeutet: Kein Container wird automatisch aktualisiert, solange er sich nicht per Label dafür anmeldet.
+- Damit WUD die Compose-Datei bearbeiten kann, hängt der Ordner unter `/wud/stack` im Container.
+- WUD bekommt den Docker-Socket aus Lab 5 – diesmal ohne `:ro`, denn WUD soll Container nicht nur sehen, sondern auch ersetzen. Mit `:ro` könnte WUD Updates nur anzeigen.
+- Mit den Traefik-Labels ist die Oberfläche unter `https://wud.00.liefer.it` erreichbar.
+- Das Label `wud.tag.include` gilt für WUD selbst. Dazu gleich mehr.
 
-Jetzt sollte auch klar werden, warum wir das Kunststück mit dem Netzwerk eingebaut haben. Wenn Sie ein Compose-Projekt mit der gesamten Infrastruktur und Traefik haben, kann das dauerhaft laufen. Davon unabhängig können Sie andere Projekte in eigenen Compose-Files hoch- und runterfahren.
+Starten Sie WUD mit `docker compose up -d` und melden Sie sich an. Beim ersten Start sucht WUD sofort nach Updates. Sie sehen jetzt alle Container auf Ihrem Server, also auch Traefik, whoami und WordPress aus Lab 5.
 
-Fahren Sie Ihre Doku mit Docker-Compose hoch. Am Anfang wird sich der Browser beklagen – Traefik fängt sofort an, ein Zertifikat passend zur Host-Regel zu bestellen. Das dauert maximal fünf Minuten.
+## 2. Was zählt als Update? Labels an den Containern
 
-## WordPress-Beispiel hinter Traefik veröffentlichen
+Standardmäßig überwacht WUD alle laufenden Container. Damit WUD sinnvolle Ergebnisse liefert, braucht es bei vielen Images einen Hinweis, welche Tags überhaupt in Frage kommen. Denn im Docker-Hub liegen neben `1.28.3` auch Tags wie `1.29.0-alpine-perl` oder `mainline`. Mit dem Label `wud.tag.include` und einem regulären Ausdruck beschränken Sie die Suche, zum Beispiel bei Traefik aus Lab 5:
+
+```yaml
+  traefik:
+    image: traefik:v3.7
+    labels:
+      # Nur Versionen wie v3.7.18 als Update werten (keine Betas o. Ä.)
+      - 'wud.tag.include=^v\d+\.\d+\.\d+$$'
+```
+
+Dollarzeichen müssen Sie in Compose-Dateien verdoppeln, daher das `$$` am Ende. Nach dem Ändern der Labels den Container neu starten: `docker compose up -d`.
+
+Container mit dem Tag `latest` (bei uns `wordpress:latest`) sind ein Sonderfall. Da gibt es keine Versionsnummer zum Vergleichen. Ändert sich das Image, bleibt der Tag gleich, nur die Prüfsumme (der Digest) ändert sich. Sie haben zwei Möglichkeiten:
+
+- Mit `wud.watch.digest=true` vergleicht WUD die Prüfsumme. Bei Images aus dem Docker-Hub ist das standardmäßig ausgeschaltet, um das Rate-Limit zu schonen (mehr dazu im [Ausblick](../outlook/current.md)).
+- Mit `wud.watch=false` schließen Sie den Container von der Überwachung aus.
+
+Besser ist es, auf `latest` zu verzichten und feste Versionen einzutragen (z.B. `wordpress:6.9.0`). Dann weiß WUD, wo Sie stehen, und Sie wissen es auch.
+
+## 3. Updates automatisch einspielen
+
+Bisher meldet WUD nur. Um das automatische Aktualisieren auszuprobieren, ergänzen Sie in der Compose-Datei von WUD einen Container, der bewusst mit einer alten Nginx-Version startet:
+
+```yaml
+  nginx-patch:
+    image: nginx:1.28.0
+    restart: always
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.nginx-patch.rule=Host(`nginx-patch.00.liefer.it`)"
+      - "traefik.http.routers.nginx-patch.entrypoints=websecure"
+      - 'wud.tag.include=^1\.28\.\d+$$'
+      - "wud.trigger.include=dockercompose.auto:patch"
+```
+
+Die beiden WUD-Labels bedeuten: Nur Versionen aus der Reihe 1.28 kommen in Frage, und der Trigger `auto` darf Patch-Updates (also 1.28.0 auf 1.28.3, aber nicht auf 1.29) selbst einspielen. Fahren Sie die Zusammenstellung mit `docker compose up -d` hoch und klicken Sie in der Oberfläche auf **Watch now** (oder warten Sie auf den nächsten Suchlauf). Dann passiert Folgendes:
+
+1. WUD findet die neueste passende Version, z.B. `1.28.3`.
+2. Der Trigger legt eine Sicherung `docker-compose.yml.back` an und ändert in der `docker-compose.yml` die Zeile `image: nginx:1.28.0`.
+3. WUD lädt das neue Image, erstellt den Container neu und löscht das alte Image.
+
+Schauen Sie danach in die Compose-Datei: Dort steht jetzt die neue Version. Die Datei bleibt also die Wahrheit darüber, was auf dem Server läuft.
+
+Statt `:patch` können Sie auch `:minor` angeben. Dann spielt WUD alles innerhalb von 1.x automatisch ein (passend dazu `wud.tag.include=^1\.\d+\.\d+$$`), nur 2.0 bleibt Handarbeit.
+
+## 4. Updates per Klick
+
+Bei Datenbanken und anderen kritischen Diensten will man Updates nicht blind einspielen. Dafür gibt es den Trigger `manual`. Er läuft nie von selbst, sorgt aber dafür, dass WUD bei dem Container einen Knopf **Update** anzeigt:
+
+```yaml
+  nginx-manual:
+    image: nginx:1.26.0
+    restart: always
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.nginx-manual.rule=Host(`nginx-manual.00.liefer.it`)"
+      - "traefik.http.routers.nginx-manual.entrypoints=websecure"
+      - 'wud.tag.include=^\d+\.\d+\.\d+$$'
+      - "wud.trigger.include=dockercompose.manual"
+```
+
+Nach `docker compose up -d` öffnen Sie in WUD den Container und klicken auf **Update**. WUD passt wie beim automatischen Update die Version in der Compose-Datei an (mit Sicherung) und erstellt den Container neu.
+
+!!! tip "Empfehlung für die Praxis"
+    Ganz ohne Risiko sind automatische Updates nicht. Ein guter Kompromiss: Automatische Updates im Testsystem, Benachrichtigungen einschalten und in Produktion per Hand aktualisieren.
+
+## 5. Benachrichtigungen
+
+Damit Sie nicht ständig in die Oberfläche schauen müssen, kann WUD Bescheid geben. Am einfachsten geht das mit der App [ntfy](https://ntfy.sh) auf dem Handy. Denken Sie sich ein schwer erratbares Topic aus, abonnieren Sie es in der App und ergänzen Sie bei WUD:
+
+```yaml
+      - WUD_TRIGGER_NTFY_HANDY_URL=https://ntfy.sh
+      - WUD_TRIGGER_NTFY_HANDY_TOPIC=mein-geheimes-topic-12345
+```
+
+WUD kennt viele weitere Wege (E-Mail, MQTT, Gotify, Webhooks, …). Die [Doku von WUD](https://getwud.app/docs/configuration/triggers/) listet alle auf.
+
+## 6. Private Registries
+
+Öffentliche Images bei Docker Hub und in der GitHub-Registry (ghcr.io) kann WUD ohne weitere Konfiguration prüfen. Für private Images braucht es Zugangsdaten, die Sie per Umgebungsvariable übergeben, zum Beispiel für die GitHub-Registry:
+
+```yaml
+      - WUD_REGISTRY_GHCR_PRIVATE_USERNAME=<GitHub-Benutzername>
+      - WUD_REGISTRY_GHCR_PRIVATE_TOKEN=<Token mit read:packages>
+```
+
+Und für den Docker Hub (am besten mit einem Personal Access Token statt Kennwort):
+
+```yaml
+      - WUD_REGISTRY_HUB_PUBLIC_LOGIN=<Docker-ID>
+      - WUD_REGISTRY_HUB_PUBLIC_PASSWORD=<Token>
+```
+
+Alternativ akzeptiert WUD in `WUD_REGISTRY_HUB_PUBLIC_AUTH` auch den Base64-kodierten String aus der Datei `~/.docker/config.json`. Die legt Docker an, wenn man sich mit `docker login` an einer Registry anmeldet.
+
+Wie Sie eigene Images automatisch bauen und dann mit WUD ausrollen, zeigt [Lab 8](../lab8/index.md).

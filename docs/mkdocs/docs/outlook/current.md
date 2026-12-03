@@ -12,11 +12,11 @@ Für 2025 hatte Docker deutlich schärfere Limits angekündigt (10 Pulls pro Stu
 
 ## Rate-Limit und automatische Updates
 
-Das Limit wird zum Problem, wenn ein Werkzeug ständig beim Hub nachfragt, ob es neue Images gibt – etwa ein Update-Tool wie WUD aus [Lab 5](../lab5/index.md). WUD geht damit von Haus aus sparsam um:
+Das Limit wird zum Problem, wenn ein Werkzeug ständig beim Hub nachfragt, ob es neue Images gibt – etwa ein Update-Tool wie WUD aus [Lab 6](../lab6/index.md). WUD geht damit von Haus aus sparsam um:
 
 - Ohne weitere Einstellung prüft WUD nur einmal pro Stunde (`WUD_WATCHER_LOCAL_CRON`, Standard: `0 * * * *`).
 - Bei Images aus dem Docker Hub vergleicht WUD standardmäßig nur Tags, nicht die Prüfsumme (Digest). Erst das Label `wud.watch.digest=true` schaltet das ein.
-- Mit `WUD_WATCHER_LOCAL_WATCHBYDEFAULT=false` beobachtet WUD nur Container, die das Label `wud.watch=true` tragen.
+- Container, die WUD nicht beobachten soll, nehmen Sie mit dem Label `wud.watch=false` heraus. Umgekehrt geht es auch: Mit `WUD_WATCHER_LOCAL_WATCHBYDEFAULT=false` beobachtet WUD nur Container, die das Label `wud.watch=true` tragen.
 
 Wenn Sie viele Container beobachten und kurze Intervalle wollen, ist also etwas Dreisatz nötig: Anzahl beobachteter Hub-Images × Prüfläufe in 6 Stunden sollte deutlich unter dem Limit bleiben.
 
