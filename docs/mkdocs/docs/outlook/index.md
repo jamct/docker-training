@@ -138,3 +138,5 @@ http:
 Damit wird der Verkehr an externerserver.example.org an einen Service (einen Loadbalancer) namens `mein-externer-server` geleitet. Der wird darunter definiert. Er leitet den Verkehr immer abwechselnd an die beiden IP-Adressen im internen Netz weiter. Das Zertifikat besorgt Traefik wie bei den Containern über den Entrypoint `websecure`. Weil Traefik den Ordner beobachtet, muss man es nach Änderungen an den Dateien nicht mal neu starten (nur einmal nach dem Ergänzen der `command`-Zeilen).
 
 Weitere Tricks mit den Routern findet man in der [Traefik-Dokumentation](https://doc.traefik.io/traefik/routing/services/).
+
+Auf Wiedersehen!
